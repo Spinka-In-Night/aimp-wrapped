@@ -1,0 +1,27 @@
+# Build artifacts
+build/
+*.obj
+*.exp
+*.lib
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.aimppack
+*.zip
+*.lnk
+
+# Third-party dependencies (fetched via setup_deps.ps1)
+sdk/
+third_party/
+
+# Runtime logs and generated reports
+aimp_wrapped_history.db*
+aimp_wrapped_history.jsonl
+aimp_wrapped_report.html
+
+# IDE / OS
+.vs/
+*.user
+Thumbs.db
+Desktop.ini
