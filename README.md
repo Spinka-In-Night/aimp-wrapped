@@ -44,7 +44,6 @@ aimp_wrapped/
 ├── build_all.bat             # Полная сборка x64 + x86 + упаковка универсального aimp_wrapped.aimppack
 ├── setup_deps.ps1            # Автоматическая загрузка AIMP SDK v5.40 и SQLite3 amalgamation
 ├── pack_aimppack.ps1         # Упаковка x86 и x64 DLL в официальный пакет aimp_wrapped.aimppack
-├── install_plugin.bat        # Автоопределение разрядности AIMP (x86/x64) и установка DLL
 ├── install_plugin.ps1        # PowerShell-скрипт установки (определяет PE-архитектуру AIMP.exe)
 ├── .gitignore
 ├── LICENSE
@@ -172,12 +171,11 @@ aimp_wrapped/
 
 1. **Через универсальный пакет `aimp_wrapped.aimppack`** (рекомендуется):
    - Дважды кликните `aimp_wrapped.aimppack` (структура соответствует спецификации *AIMP Add-on Package*: 32-битная DLL в `aimp_wrapped\aimp_wrapped.dll`, 64-битная в `aimp_wrapped\x64\aimp_wrapped.dll`). Установщик AIMP автоматически выберет нужную архитектуру и установит плагин.
-2. **Через скрипт `install_plugin.bat`** (при сборке из исходников):
-   - Закройте AIMP.
-   - Нажмите ПКМ на `install_plugin.bat` → **«Запуск от имени администратора»**. Скрипт сам определит разрядность установленного `AIMP.exe` по PE-заголовку (`0x014C` → x86, `0x8664` → x64), создаст `Plugins\aimp_wrapped\`, скопирует подходящую DLL и выдаст группе `Users` права на запись в эту папку.
-3. **Вручную из Releases**:
+2. **Вручную из Releases**:
    - Для **AIMP 32-bit (x86)**: скачайте `aimp_wrapped-x86.dll`, переименуйте в `aimp_wrapped.dll` и положите в `C:\Program Files (x86)\AIMP\Plugins\aimp_wrapped\aimp_wrapped.dll`.
    - Для **AIMP 64-bit (x64)**: скачайте `aimp_wrapped-x64.dll`, переименуйте в `aimp_wrapped.dll` и положите в `C:\Program Files\AIMP\Plugins\aimp_wrapped\aimp_wrapped.dll`.
+3. **Через PowerShell** (при сборке из исходников):
+   - Закройте AIMP и в PowerShell **от имени администратора** выполните `.\install_plugin.ps1` — скрипт определит разрядность `AIMP.exe` по PE-заголовку (`0x014C` → x86, `0x8664` → x64), скопирует нужную DLL и выдаст группе `Users` права на запись в папку плагина.
 4. Запустите (или перезапустите) AIMP и откройте **Утилиты → AIMP Wrapped (Итоги)**.
 
 ---
