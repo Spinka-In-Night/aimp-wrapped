@@ -25,13 +25,34 @@ if (Test-Path $dllX64) {
     Copy-Item -Force -Path $dllX64 -Destination (Join-Path $pkgX64 "aimp_wrapped.dll")
     Write-Host "[+] Added x64 DLL: aimp_wrapped\x64\aimp_wrapped.dll"
 }
+$readmePath = Join-Path $root "ReadMe.txt"
+if (Test-Path $readmePath) {
+    Copy-Item -Force -Path $readmePath -Destination (Join-Path $pkgRoot "ReadMe.txt")
+    Write-Host "[+] Added ReadMe.txt"
+}
+$licensePath = Join-Path $root "LICENSE"
+if (Test-Path $licensePath) {
+    Copy-Item -Force -Path $licensePath -Destination (Join-Path $pkgRoot "LICENSE.txt")
+    Write-Host "[+] Added LICENSE.txt"
+}
 
-$zipTmp = Join-Path $root "build\aimp_wrapped.zip"
+$zipOut = Join-Path $root "build\aimp_wrapped.zip"
 $packOut = Join-Path $root "build\aimp_wrapped.aimppack"
-Remove-Item $zipTmp, $packOut -ErrorAction SilentlyContinue
+Remove-Item $zipOut, $packOut -ErrorAction SilentlyContinue
 
-Compress-Archive -Path $pkgRoot -DestinationPath $zipTmp -Force
-Rename-Item -Path $zipTmp -NewName "aimp_wrapped.aimppack" -Force
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($zipOut, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Get-ChildItem -Path $pkgRoot -File -Recurse | ForEach-Object {
+        $rel = $_.FullName.Substring($packStage.Length + 1).Replace('\', '/')
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally {
+    $zip.Dispose()
+}
+Copy-Item -Force -Path $zipOut -Destination $packOut
 Remove-Item $packStage -Recurse -Force
 
 Write-Host "[OK] Packaged: $packOut"
+Write-Host "[OK] Packaged: $zipOut"

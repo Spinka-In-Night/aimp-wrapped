@@ -128,7 +128,7 @@ bool WriteWrappedHtmlReport(const std::wstring& outputPath, const WrappedReportD
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AIMP Wrapped — Музыкальные итоги</title>
+<title>AIMP Spotify Wrapped — Музыкальные итоги</title>
 <style>
   :root {
     --bg: #07070e;
@@ -751,7 +751,7 @@ bool WriteWrappedHtmlReport(const std::wstring& outputPath, const WrappedReportD
     <div class="brand">
       <div class="logo-badge">AW</div>
       <div class="brand-text">
-        <h1>AIMP Wrapped</h1>
+        <h1>AIMP Spotify Wrapped</h1>
         <p id="source-line">Загрузка статистики…</p>
       </div>
     </div>
@@ -922,7 +922,7 @@ function buildShareCardHtml(p, periodLabel) {
   return `
     <div class="share-card" id="active-share-card">
       <div class="sc-head">
-        <div class="sc-brand">AIMP WRAPPED</div>
+        <div class="sc-brand">AIMP SPOTIFY WRAPPED</div>
         <div class="sc-year">${esc(periodLabel)}</div>
       </div>
       <div class="sc-hero-stat">
@@ -1102,7 +1102,7 @@ function render() {
   document.getElementById('sc-badge-period').textContent = periodTitle;
   document.getElementById('share-card-host').innerHTML = cardHtml;
   document.getElementById('screenshot-card-slot').innerHTML = cardHtml;
-  document.getElementById('footer-meta').textContent = `Сгенерировано плагином AIMP Wrapped • ${DATA.generatedIso}`;
+  document.getElementById('footer-meta').textContent = `Сгенерировано плагином AIMP Spotify Wrapped • ${DATA.generatedIso}`;
 }
 
 function setPeriod(period) {
@@ -1140,7 +1140,7 @@ function downloadSharePng() {
   // Header
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 44px Segoe UI, sans-serif';
-  ctx.fillText('AIMP WRAPPED', 80, 120);
+  ctx.fillText('AIMP SPOTIFY WRAPPED', 80, 120);
   ctx.fillStyle = '#1ed760';
   ctx.font = '800 32px Segoe UI, sans-serif';
   ctx.textAlign = 'right';

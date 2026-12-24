@@ -37,7 +37,6 @@ public:
 private:
     std::wstring pluginDir_;
     std::wstring profileDataDir_;
-    std::wstring audioLibDir_;
     std::wstring activeDataDir_;
     std::wstring historyDbPath_;
     std::wstring historyJsonlPath_;
@@ -46,5 +45,4 @@ private:
     bool AppendJsonl(const PlayLogEntry& entry);
     void LoadHistoryFromDb(const std::wstring& dbPath, std::vector<PlayLogEntry>& out) const;
     void LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::vector<LibraryTrack>& out, std::string& sourceInfo) const;
-    void LoadLibraryFromAimpDbFile(const std::wstring& aimpDbPath, std::vector<LibraryTrack>& out, std::string& sourceInfo) const;
 };

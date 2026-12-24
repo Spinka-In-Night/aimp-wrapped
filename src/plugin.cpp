@@ -142,13 +142,13 @@ public:
     TChar* WINAPI InfoGet(int Index) override {
         switch (Index) {
             case AIMP_PLUGIN_INFO_NAME:
-                return const_cast<TChar*>(L"AIMP Wrapped");
+                return const_cast<TChar*>(L"AIMP Spotify Wrapped");
             case AIMP_PLUGIN_INFO_AUTHOR:
-                return const_cast<TChar*>(L"AIMP Wrapped");
+                return const_cast<TChar*>(L"Spinka-In-Night");
             case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
                 return const_cast<TChar*>(L"Музыкальные итоги и история прослушиваний в стиле Spotify Wrapped");
             case AIMP_PLUGIN_INFO_FULL_DESCRIPTION:
-                return const_cast<TChar*>(L"Записывает историю прослушиваний с точными датами и генерирует интерактивный HTML-отчёт «AIMP Wrapped» из меню Утилиты.");
+                return const_cast<TChar*>(L"Записывает историю прослушиваний с точными датами и генерирует интерактивный HTML-отчёт «AIMP Spotify Wrapped» из меню Утилиты. Не аффилирован со Spotify AB.");
             default:
                 return nullptr;
         }
@@ -193,8 +193,8 @@ public:
                 ComPtr<IAIMPAction> action;
                 if (SUCCEEDED(core_->CreateObject(IID_IAIMPAction, action.putVoid())) && action) {
                     ComPtr<IAIMPString> actId = MakeAIMPString(core_.get(), L"aimp.wrapped.action.open");
-                    ComPtr<IAIMPString> actName = MakeAIMPString(core_.get(), L"AIMP Wrapped (Итоги)");
-                    ComPtr<IAIMPString> actGroup = MakeAIMPString(core_.get(), L"AIMP Wrapped");
+                    ComPtr<IAIMPString> actName = MakeAIMPString(core_.get(), L"AIMP Spotify Wrapped (Итоги)");
+                    ComPtr<IAIMPString> actGroup = MakeAIMPString(core_.get(), L"AIMP Spotify Wrapped");
                     action->SetValueAsObject(AIMP_ACTION_PROPID_ID, actId.get());
                     action->SetValueAsObject(AIMP_ACTION_PROPID_NAME, actName.get());
                     action->SetValueAsObject(AIMP_ACTION_PROPID_GROUPNAME, actGroup.get());
@@ -207,7 +207,7 @@ public:
                 ComPtr<IAIMPMenuItem> item;
                 if (SUCCEEDED(core_->CreateObject(IID_IAIMPMenuItem, item.putVoid())) && item) {
                     ComPtr<IAIMPString> menuId = MakeAIMPString(core_.get(), L"aimp.wrapped.menu.open");
-                    ComPtr<IAIMPString> menuCaption = MakeAIMPString(core_.get(), L"AIMP Wrapped (Итоги)");
+                    ComPtr<IAIMPString> menuCaption = MakeAIMPString(core_.get(), L"AIMP Spotify Wrapped (Итоги)");
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_ID, menuId.get());
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_CAPTION, menuCaption.get());
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, parentMenu.get());

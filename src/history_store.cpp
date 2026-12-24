@@ -179,8 +179,8 @@ int ClampMark(int m) {
 } // namespace
 
 void HistoryStore::Init(const std::wstring& pluginDir, const std::wstring& aimpProfileDir, const std::wstring& aimpAudioLibDir) {
+    (void)aimpAudioLibDir;
     pluginDir_ = pluginDir;
-    audioLibDir_ = aimpAudioLibDir;
 
     profileDataDir_ = aimpProfileDir;
     if (!profileDataDir_.empty()) {
@@ -533,113 +533,6 @@ void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::v
     }
 }
 
-void HistoryStore::LoadLibraryFromAimpDbFile(const std::wstring& aimpDbPath, std::vector<LibraryTrack>& out, std::string& sourceInfo) const {
-    if (aimpDbPath.empty() || GetFileAttributesW(aimpDbPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        return;
-    }
-
-    wchar_t tmpDir[MAX_PATH] = {};
-    GetTempPathW(MAX_PATH, tmpDir);
-    wchar_t tmpFile[MAX_PATH] = {};
-    std::swprintf(tmpFile, MAX_PATH, L"%saimp_wrapped_aimpdb_%lu_%llu.db", tmpDir, GetCurrentProcessId(), GetTickCount64());
-
-    if (!CopyFileW(aimpDbPath.c_str(), tmpFile, FALSE)) {
-        return;
-    }
-
-    sqlite3* db = nullptr;
-    if (sqlite3_open_v2(WideToUtf8(tmpFile).c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK) {
-        std::vector<std::string> candidateTables;
-        {
-            sqlite3_stmt* st = nullptr;
-            if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table';", -1, &st, nullptr) == SQLITE_OK) {
-                while (sqlite3_step(st) == SQLITE_ROW) {
-                    std::string tn = SqliteText(st, 0);
-                    if (!tn.empty() && tn.rfind("sqlite_", 0) != 0) {
-                        candidateTables.push_back(tn);
-                    }
-                }
-                sqlite3_finalize(st);
-            }
-        }
-
-        int loaded = 0;
-        for (const std::string& table : candidateTables) {
-            std::map<std::string, int> cols;
-            std::string pragmaSql = "PRAGMA table_info(\"" + table + "\");";
-            sqlite3_stmt* pSt = nullptr;
-            if (sqlite3_prepare_v2(db, pragmaSql.c_str(), -1, &pSt, nullptr) == SQLITE_OK) {
-                while (sqlite3_step(pSt) == SQLITE_ROW) {
-                    int cid = sqlite3_column_int(pSt, 0);
-                    std::string cname = ToLowerUtf8(SqliteText(pSt, 1));
-                    cols[cname] = cid;
-                }
-                sqlite3_finalize(pSt);
-            }
-
-            auto findCol = [&](std::initializer_list<const char*> names) -> int {
-                for (const char* n : names) {
-                    auto it = cols.find(n);
-                    if (it != cols.end()) return it->second;
-                }
-                return -1;
-            };
-
-            int cFile = findCol({"filename", "sfilename", "file", "uri", "url", "path"});
-            int cTitle = findCol({"title", "stitle"});
-            int cArtist = findCol({"artist", "sartist"});
-            int cAlbum = findCol({"album", "salbum"});
-            int cAlbumArtist = findCol({"albumartist", "salbumartist"});
-            int cGenre = findCol({"genre", "sgenre"});
-            int cYear = findCol({"year", "syear"});
-            int cDuration = findCol({"duration", "nduration"});
-            int cPlays = findCol({"playbackcount", "playcount", "nplaycount", "plays"});
-            int cMark = findCol({"usermark", "mark", "nmark", "rating", "nrating"});
-            int cLastPlay = findCol({"lastplayback", "lastplay", "nlastplay"});
-            int cAdded = findCol({"added", "nadded"});
-
-            if (cTitle < 0 && cFile < 0) continue;
-            if (cPlays < 0 && cDuration < 0 && cArtist < 0) continue;
-
-            std::string q = "SELECT * FROM \"" + table + "\";";
-            sqlite3_stmt* qSt = nullptr;
-            if (sqlite3_prepare_v2(db, q.c_str(), -1, &qSt, nullptr) == SQLITE_OK) {
-                while (sqlite3_step(qSt) == SQLITE_ROW) {
-                    LibraryTrack t;
-                    t.filePath = SqliteText(qSt, cFile);
-                    t.title = SqliteText(qSt, cTitle);
-                    if (t.filePath.empty() && t.title.empty()) continue;
-                    t.filePathLower = ToLowerUtf8(t.filePath);
-                    if (t.title.empty()) t.title = ExtractFilenameTitle(t.filePath);
-                    t.artist = SqliteText(qSt, cArtist);
-                    t.albumArtist = SqliteText(qSt, cAlbumArtist);
-                    if (artist_utils::IsMissingArtist(t.artist)) t.artist = t.albumArtist;
-                    t.artist = artist_utils::ResolveArtist(t.artist, t.filePath, t.title);
-                    t.album = SqliteText(qSt, cAlbum);
-                    t.genre = SqliteText(qSt, cGenre);
-                    t.yearTag = SqliteText(qSt, cYear);
-                    t.fileFormat = ExtractFileExtUpper(t.filePath);
-                    if (cDuration >= 0) t.durationSec = std::max(0.0, sqlite3_column_double(qSt, cDuration));
-                    if (cPlays >= 0) t.playbackCount = std::max(0, sqlite3_column_int(qSt, cPlays));
-                    if (cMark >= 0) t.userMark = ClampMark(sqlite3_column_int(qSt, cMark));
-                    if (cLastPlay >= 0) t.lastPlaybackTs = DelphiDateTimeToUnix(sqlite3_column_double(qSt, cLastPlay), &t.lastPlaybackYear);
-                    if (cAdded >= 0) DelphiDateTimeToUnix(sqlite3_column_double(qSt, cAdded), &t.addedYear);
-                    out.push_back(std::move(t));
-                    ++loaded;
-                }
-                sqlite3_finalize(qSt);
-            }
-        }
-        if (loaded > 0) {
-            if (!sourceInfo.empty()) sourceInfo += " + ";
-            sourceInfo += "AIMP.db (" + std::to_string(loaded) + " треков)";
-        }
-        sqlite3_close(db);
-    }
-
-    DeleteFileW(tmpFile);
-}
-
 std::wstring HistoryStore::GetReportOutputPath() const {
     if (!activeDataDir_.empty() && CanWriteToDirectory(activeDataDir_)) {
         return activeDataDir_ + L"aimp_wrapped_report.html";
@@ -667,25 +560,7 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
     std::string sourceInfo;
     LoadLibraryFromAimpSdk(ctx, dbTracks, sourceInfo);
 
-    // Also check for legacy/custom AIMP.db via temp copy
-    std::vector<std::wstring> aimpDbCandidates;
-    if (!audioLibDir_.empty()) {
-        std::wstring p = audioLibDir_;
-        if (p.back() != L'\\' && p.back() != L'/') p += L'\\';
-        aimpDbCandidates.push_back(p + L"AIMP.db");
-    }
-    if (!profileDataDir_.empty()) {
-        // profileDataDir_ ends with \aimp_wrapped, check parent AIMP dir too
-        size_t slash = profileDataDir_.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) {
-            aimpDbCandidates.push_back(profileDataDir_.substr(0, slash + 1) + L"AIMP.db");
-        }
-    }
-    for (const auto& cand : aimpDbCandidates) {
-        LoadLibraryFromAimpDbFile(cand, dbTracks, sourceInfo);
-    }
-
-    // Deduplicate dbTracks by filePathLower (if both SDK and AIMP.db somehow loaded same tracks)
+    // Deduplicate dbTracks by filePathLower
     std::unordered_map<std::string, LibraryTrack> dbByPath;
     dbByPath.reserve(dbTracks.size() + 16);
     for (auto& t : dbTracks) {

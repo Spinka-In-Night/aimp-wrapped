@@ -1,14 +1,15 @@
-# AIMP Wrapped
+# AIMP Spotify Wrapped
 
 Нативный C++ плагин для **AIMP (x86 / 32-bit и x64 / 64-bit)**, который в фоне записывает историю прослушиваний с точными датами и генерирует самодостаточный интерактивный HTML-отчёт в стиле **Spotify Wrapped**.
 
+> *Не аффилирован со Spotify AB и не связан с официальным сервисом Spotify. Название и концепция вдохновлены форматом «Spotify Wrapped» (имя файла DLL и репозитория оставлены как `aimp_wrapped` для обратной совместимости).*
+
 ## Возможности
 
-- **Пункт меню и горячая клавиша**: добавляет **«AIMP Wrapped (Итоги)»** в раздел главного меню **«Утилиты»** (`AIMP_MENUID_COMMON_UTILITIES`) и регистрирует действие `aimp.wrapped.action.open` для назначения хоткея в настройках AIMP.
+- **Пункт меню и горячая клавиша**: добавляет **«AIMP Spotify Wrapped (Итоги)»** в раздел главного меню **«Утилиты»** (`AIMP_MENUID_COMMON_UTILITIES`) и регистрирует действие `aimp.wrapped.action.open` для назначения хоткея в настройках AIMP.
 - **Фоновый трекинг прослушиваний**: перехватывает события плеера и записывает каждый прослушанный трек с точной меткой времени (`timestamp`, год, месяц, день, час), длительностью, фактически прослушанными секундами, форматом и оценкой.
 - **Чтение текущей фонотеки AIMP**:
-  - Поддерживает **AIMP 5.x (`Local.adb`)** напрямую через официальный `IAIMPServiceMusicLibrary` (`TAIMPMLLocalDataStorage`).
-  - Поддерживает **устаревший/пользовательский `AIMP.db` (SQLite)** через временную копию в `%TEMP%`, чтобы никогда не блокировать живой файл базы.
+  - Поддерживает **AIMP 5.x (`Local.adb`)** напрямую через официальный `IAIMPServiceMusicLibrary` (`TAIMPMLLocalDataStorage`; AIMP 5 сам автоматически конвертирует старую базу `AIMP.db` при запуске).
 - **Умное определение исполнителя** для треков с пустым тегом `Artist` или заглушками (`.` / `Unknown Artist` / `Неизвестный исполнитель`):
   - fallback на `AlbumArtist`,
   - извлечение и очистка имени папки сразу после `D:\` (удаляются `[Vinyl]`, `(mp3)`, `(2006-2018)`, `● Дискография`, `- CD-коллекция`, суффиксы форматов `FLAC`, `ALAC`, `lossless`, `AAC`, `mp3`, `CD` и др.),
@@ -36,14 +37,15 @@ aimp_wrapped/
 │   ├── com_helpers.h         # Лёгкий RAII ComPtr<T>, конвертация UTF-16 <-> UTF-8, хелперы IAIMPString/IAIMPPropertyList
 │   ├── wrapped_types.h       # Структуры данных (LibraryTrack, PlayLogEntry, RankedItem, WrappedReportData)
 │   ├── artist_utils.h        # Определение и очистка имени исполнителя из пути/имени файла
-│   ├── history_store.h/.cpp  # SQLite-лог, JSONL-зеркало, чтение Local.adb через AIMP SDK и AIMP.db через %TEMP%, агрегация
+│   ├── history_store.h/.cpp  # SQLite-лог, JSONL-зеркало, чтение Local.adb через AIMP SDK, агрегация
 │   ├── report_generator.h/.cpp # Генерация самодостаточного HTML-отчёта со встроенным JSON, JS и Canvas-экспортом PNG
 │   └── test_harness.cpp      # Модульные тесты парсера артистов + smoke-тест загрузки DLL и генерации отчёта
 ├── build_x64.bat             # Портативная сборка x64 DLL через MSVC (автопоиск Visual Studio через vswhere)
 ├── build_x86.bat             # Портативная сборка x86 (32-bit) DLL через MSVC
 ├── build_all.bat             # Полная сборка x64 + x86 + упаковка универсального aimp_wrapped.aimppack
 ├── setup_deps.ps1            # Автоматическая загрузка AIMP SDK v5.40 и SQLite3 amalgamation
-├── pack_aimppack.ps1         # Упаковка x86 и x64 DLL в официальный пакет aimp_wrapped.aimppack
+├── pack_aimppack.ps1         # Упаковка x86/x64 DLL, ReadMe.txt и LICENSE.txt в aimp_wrapped.aimppack и .zip
+├── ReadMe.txt                # Двуязычное описание (RU/EN) для пакета плагина
 ├── install_plugin.ps1        # PowerShell-скрипт установки (определяет PE-архитектуру AIMP.exe)
 ├── .gitignore
 ├── LICENSE
@@ -60,7 +62,7 @@ aimp_wrapped/
 - В `Initialize(IAIMPCore*)`:
   1. Определяются системные пути AIMP (`AIMP_CORE_PATH_PROFILE`, `AIMP_CORE_PATH_AUDIOLIBRARY`) и директория самой DLL.
   2. Инициализируется `HistoryStore` (с проверкой прав на запись, см. ниже).
-  3. Регистрируется `IAIMPAction` (`aimp.wrapped.action.open`) в `IID_IAIMPServiceActionManager` и связанный с ним `IAIMPMenuItem` (`aimp.wrapped.menu.open`, подпись `AIMP Wrapped (Итоги)`) в `AIMP_MENUID_COMMON_UTILITIES`.
+  3. Регистрируется `IAIMPAction` (`aimp.wrapped.action.open`) в `IID_IAIMPServiceActionManager` и связанный с ним `IAIMPMenuItem` (`aimp.wrapped.menu.open`, подпись `AIMP Spotify Wrapped (Итоги)`) в `AIMP_MENUID_COMMON_UTILITIES`.
   4. Подключается хук событий `IAIMPServiceMessageDispatcher::Hook`.
   5. Если трек уже играет в момент загрузки плагина, он сразу подхватывается в активную сессию.
 - В `Finalize()` незавершённая сессия корректно сбрасывается (если прослушано ≥ 15 сек), дожидается завершения потока генерации отчёта, снимается хук и удаляются расширения меню/действия.
@@ -118,13 +120,12 @@ aimp_wrapped/
   {"ts":1796416000,"iso":"2026-12-04T21:26:40","year":2026,"month":12,"day":4,"hour":21,"event":"end","title":"...","artist":"...","album":"...","genre":"...","year_tag":"...","format":"FLAC","file":"...","duration":215.00,"listened":215.00,"mark":5}
   ```
 
-### 4. Потокобезопасное чтение базы AIMP (`Local.adb` и `AIMP.db`)
+### 4. Потокобезопасное чтение базы AIMP (`Local.adb`)
 - В AIMP 5.x фонотека хранится в бинарном формате `ADLMEMDB` (`Local.adb`).
 - **Важный нюанс AIMP SDK**: методы `IAIMPServiceMusicLibrary` (`GetStorageByID`, `GetActiveStorage`, `GetStorage`) возвращают `E_ACCESSDENIED`, если вызывать их из фонового потока. Поэтому:
   1. `PrepareLibraryQueryOnMainThread()` выполняется **в главном потоке** внутри `OnExecute` (до запуска `std::thread`): получает `IAIMPMLDataStorage2` (`AIMPML_LOCALDATASTORAGE_ID` с резервом на `GetActiveStorage` / `GetStorage(0)`), формирует список из 14 полей (`FileName`, `Title`, `Artist`, `AlbumArtist`, `Album`, `Genre`, `Year`, `FileFormat`, `Duration`, `PlaybackCount`, `LastPlayback`, `Added`, `UserMark`, `Rating`).
   2. Выборка строк выполняется уже **в фоновом потоке** через `IAIMPMLDataProvider::GetData` (с резервом на передачу пустого `IAIMPMLDataFilter` и постраничный `IAIMPMLDataProvider2`), чтобы не блокировать UI плеера.
   3. Если какая-либо операция завершится ошибкой, точный `HRESULT` отображается прямо в строке «Источники» внутри HTML-отчёта.
-- Если в папке аудиобиблиотеки или профиля найден старый SQLite-файл **`AIMP.db`**, он сначала копируется в `%TEMP%\aimp_wrapped_aimpdb_<pid>_<tick>.db`, читается в режиме `SQLITE_OPEN_READONLY` (динамически по `PRAGMA table_info`), после чего временная копия удаляется.
 - Поля `LastPlayback` и `Added` в формате Delphi `TDateTime` (дни с `1899-12-30`) конвертируются в Unix-время по формуле `(dt - 25569.0) * 86400.0`.
 
 ### 5. Логика объединения статистики («За всё время» vs «Этот год»)
@@ -138,7 +139,7 @@ aimp_wrapped/
 - **Мульти-значения** в полях `Artist` и `Genre` (разделённые `;`) разбираются корректно, поэтому каждый исполнитель/жанр получает свою долю статистики.
 
 ### 6. Умное определение исполнителя (`src/artist_utils.h`)
-Применяется одинаково при чтении `Local.adb`, `AIMP.db`, **уже записанных** строк в `aimp_wrapped_history.db` и при записи новых событий:
+Применяется одинаково при чтении `Local.adb`, **уже записанных** строк в `aimp_wrapped_history.db` и при записи новых событий:
 1. Если `Artist` пуст или равен `.`, `..`, `-`, `Unknown`, `Unknown Artist`, `Неизвестный исполнитель` — используется `AlbumArtist`.
 2. Если всё равно пусто:
    - Для путей внутри `files1` или `Downloads` (на любом уровне вложенности): артист парсится из имени файла (без расширения) **до первого `-`**. Если перед первым `-` стоит только номер трека (1–3 цифры, например `02 - Linkin Park - Given Up.mp3`), берётся фрагмент между первым и вторым `-`.
@@ -176,7 +177,7 @@ aimp_wrapped/
    - Для **AIMP 64-bit (x64)**: скачайте `aimp_wrapped-x64.dll`, переименуйте в `aimp_wrapped.dll` и положите в `C:\Program Files\AIMP\Plugins\aimp_wrapped\aimp_wrapped.dll`.
 3. **Через PowerShell** (при сборке из исходников):
    - Закройте AIMP и в PowerShell **от имени администратора** выполните `.\install_plugin.ps1` — скрипт определит разрядность `AIMP.exe` по PE-заголовку (`0x014C` → x86, `0x8664` → x64), скопирует нужную DLL и выдаст группе `Users` права на запись в папку плагина.
-4. Запустите (или перезапустите) AIMP и откройте **Утилиты → AIMP Wrapped (Итоги)**.
+4. Запустите (или перезапустите) AIMP и откройте **Утилиты → AIMP Spotify Wrapped (Итоги)**.
 
 ---
 
@@ -207,9 +208,11 @@ powershell -ExecutionPolicy Bypass -File .\pack_aimppack.ps1
 
 ### Структура универсального `.aimppack`
 ```text
-aimp_wrapped.aimppack (ZIP)
+aimp_wrapped.aimppack / aimp_wrapped.zip (ZIP)
 └── aimp_wrapped/
     ├── aimp_wrapped.dll       # 32-bit (x86)
+    ├── ReadMe.txt             # Двуязычное описание (RU/EN)
+    ├── LICENSE.txt            # Лицензия MIT
     └── x64/
         └── aimp_wrapped.dll   # 64-bit (x64)
 ```
@@ -246,7 +249,8 @@ build\x64\test_harness.exe
 
 ## Зависимости и лицензии
 
-- Код плагина **AIMP Wrapped** распространяется под лицензией [MIT](LICENSE).
+- Код плагина **AIMP Spotify Wrapped** распространяется под лицензией [MIT](LICENSE).
 - При сборке используются внешние компоненты (загружаются скриптом `setup_deps.ps1` и не включены в репозиторий):
   - **AIMP SDK v5.40** (заголовки `api*.h`) — © Artem Izmaylov ([aimp.ru](https://www.aimp.ru/)).
   - **SQLite3 Amalgamation** — общественное достояние ([sqlite.org](https://www.sqlite.org/)).
+- Проект **не аффилирован со Spotify AB**; все права на торговую марку Spotify принадлежат их владельцам.
