@@ -46,7 +46,7 @@ if not exist "%OUT%\sqlite3.obj" (
     if errorlevel 1 exit /b 1
 )
 
-echo Compiling C++ sources and linking aimp_wrapped.dll...
+echo Compiling C++ sources and linking aimp_music_recap.dll...
 cl /nologo /std:c++17 /utf-8 /O2 /MT /W4 /EHsc /DNDEBUG /DUNICODE /D_UNICODE /DNOMINMAX ^
    /I"%ROOT%\sdk\Sources\Cpp" ^
    /I"%ROOT%\third_party\sqlite" ^
@@ -55,13 +55,13 @@ cl /nologo /std:c++17 /utf-8 /O2 /MT /W4 /EHsc /DNDEBUG /DUNICODE /D_UNICODE /DN
    "%ROOT%\src\history_store.cpp" ^
    "%ROOT%\src\report_generator.cpp" ^
    "%OUT%\sqlite3.obj" ^
-   /Fe"%OUT%\aimp_wrapped.dll" ^
+   /Fe"%OUT%\aimp_music_recap.dll" ^
    /Fo"%OUT%\\" ^
    /link /DLL /DEF:"%ROOT%\src\aimp_wrapped.def" /MACHINE:X64 ^
    user32.lib shell32.lib ole32.lib advapi32.lib
 if errorlevel 1 exit /b 1
 
 echo === DUMPBIN HEADERS / EXPORTS / DEPENDENTS ===
-dumpbin /headers "%OUT%\aimp_wrapped.dll" | findstr /i "machine DLL"
-dumpbin /exports "%OUT%\aimp_wrapped.dll"
-dumpbin /dependents "%OUT%\aimp_wrapped.dll"
+dumpbin /headers "%OUT%\aimp_music_recap.dll" | findstr /i "machine DLL"
+dumpbin /exports "%OUT%\aimp_music_recap.dll"
+dumpbin /dependents "%OUT%\aimp_music_recap.dll"

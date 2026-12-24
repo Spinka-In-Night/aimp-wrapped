@@ -1,12 +1,12 @@
-# AIMP Spotify Wrapped
+# AIMP Music Recap
 
-Нативный C++ плагин для **AIMP (x86 / 32-bit и x64 / 64-bit)**, который в фоне записывает историю прослушиваний с точными датами и генерирует самодостаточный интерактивный HTML-отчёт в стиле **Spotify Wrapped**.
+Нативный C++ плагин для **AIMP (x86 / 32-bit и x64 / 64-bit)**, который в фоне записывает историю прослушиваний с точными датами и генерирует самодостаточный интерактивный HTML-отчёт с итогами прослушиваний (аналог годовых итогов в стримингах).
 
-> *Не аффилирован со Spotify AB и не связан с официальным сервисом Spotify. Название и концепция вдохновлены форматом «Spotify Wrapped» (имя файла DLL и репозитория оставлены как `aimp_wrapped` для обратной совместимости).*
+> Локальная статистика прослушиваний и HTML-итоги для AIMP (по духу похоже на годовые итоги в стримингах, но работает полностью локально и к сторонним сервисам отношения не имеет; имя репозитория оставлено как `aimp-wrapped`).
 
 ## Возможности
 
-- **Пункт меню и горячая клавиша**: добавляет **«AIMP Spotify Wrapped (Итоги)»** в раздел главного меню **«Утилиты»** (`AIMP_MENUID_COMMON_UTILITIES`) и регистрирует действие `aimp.wrapped.action.open` для назначения хоткея в настройках AIMP.
+- **Пункт меню и горячая клавиша**: добавляет **«AIMP Music Recap (Итоги)»** в раздел главного меню **«Утилиты»** (`AIMP_MENUID_COMMON_UTILITIES`) и регистрирует действие `aimp.wrapped.action.open` для назначения хоткея в настройках AIMP.
 - **Фоновый трекинг прослушиваний**: перехватывает события плеера и записывает каждый прослушанный трек с точной меткой времени (`timestamp`, год, месяц, день, час), длительностью, фактически прослушанными секундами, форматом и оценкой.
 - **Чтение текущей фонотеки AIMP**:
   - Поддерживает **AIMP 5.x (`Local.adb`)** напрямую через официальный `IAIMPServiceMusicLibrary` (`TAIMPMLLocalDataStorage`; AIMP 5 сам автоматически конвертирует старую базу `AIMP.db` при запуске).
@@ -23,7 +23,7 @@
   - **Активность по месяцам** (Янв–Дек) и **суточный ритм по часам** (00:00–23:00) на основе локального лога с точными датами.
   - **Компактная карточка для скриншота**: отдельный режим фокусировки («Режим скриншота») и офлайн-экспорт в PNG (`1080×1350`) через HTML5 `<canvas>` кнопкой **«Сохранить PNG»**.
 - **Резервный срез фонотеки**: если в `Local.adb` есть треки, но счётчик запусков `PlaybackCount` ещё равен `0`, отчёт «За всё время» не показывает пустые карточки, а строит обзор по оценкам `UserMark` и количеству треков.
-- **Чистые сборки x86 и x64 (без зависимостей)**: статическая линковка CRT (`/MT`) и SQLite3 amalgamation. Единственные внешние зависимости — системные `USER32.dll`, `SHELL32.dll`, `ole32.dll`, `KERNEL32.dll`. Поддерживаются обе архитектуры через универсальный пакет `aimp_wrapped.aimppack`.
+- **Чистые сборки x86 и x64 (без зависимостей)**: статическая линковка CRT (`/MT`) и SQLite3 amalgamation. Единственные внешние зависимости — системные `USER32.dll`, `SHELL32.dll`, `ole32.dll`, `KERNEL32.dll`. Поддерживаются обе архитектуры через универсальный пакет `aimp_music_recap.aimppack`.
 
 ---
 
@@ -42,9 +42,9 @@ aimp_wrapped/
 │   └── test_harness.cpp      # Модульные тесты парсера артистов + smoke-тест загрузки DLL и генерации отчёта
 ├── build_x64.bat             # Портативная сборка x64 DLL через MSVC (автопоиск Visual Studio через vswhere)
 ├── build_x86.bat             # Портативная сборка x86 (32-bit) DLL через MSVC
-├── build_all.bat             # Полная сборка x64 + x86 + упаковка универсального aimp_wrapped.aimppack
+├── build_all.bat             # Полная сборка x64 + x86 + упаковка aimp_music_recap.aimppack и .zip
 ├── setup_deps.ps1            # Автоматическая загрузка AIMP SDK v5.40 и SQLite3 amalgamation
-├── pack_aimppack.ps1         # Упаковка x86/x64 DLL, ReadMe.txt и LICENSE.txt в aimp_wrapped.aimppack и .zip
+├── pack_aimppack.ps1         # Упаковка x86/x64 DLL, ReadMe.txt и LICENSE.txt в aimp_music_recap.aimppack и .zip
 ├── ReadMe.txt                # Двуязычное описание (RU/EN) для пакета плагина
 ├── install_plugin.ps1        # PowerShell-скрипт установки (определяет PE-архитектуру AIMP.exe)
 ├── .gitignore
@@ -62,7 +62,7 @@ aimp_wrapped/
 - В `Initialize(IAIMPCore*)`:
   1. Определяются системные пути AIMP (`AIMP_CORE_PATH_PROFILE`, `AIMP_CORE_PATH_AUDIOLIBRARY`) и директория самой DLL.
   2. Инициализируется `HistoryStore` (с проверкой прав на запись, см. ниже).
-  3. Регистрируется `IAIMPAction` (`aimp.wrapped.action.open`) в `IID_IAIMPServiceActionManager` и связанный с ним `IAIMPMenuItem` (`aimp.wrapped.menu.open`, подпись `AIMP Spotify Wrapped (Итоги)`) в `AIMP_MENUID_COMMON_UTILITIES`.
+  3. Регистрируется `IAIMPAction` (`aimp.wrapped.action.open`) в `IID_IAIMPServiceActionManager` и связанный с ним `IAIMPMenuItem` (`aimp.wrapped.menu.open`, подпись `AIMP Music Recap (Итоги)`) в `AIMP_MENUID_COMMON_UTILITIES`.
   4. Подключается хук событий `IAIMPServiceMessageDispatcher::Hook`.
   5. Если трек уже играет в момент загрузки плагина, он сразу подхватывается в активную сессию.
 - В `Finalize()` незавершённая сессия корректно сбрасывается (если прослушано ≥ 15 сек), дожидается завершения потока генерации отчёта, снимается хук и удаляются расширения меню/действия.
@@ -170,14 +170,15 @@ aimp_wrapped/
 
 > Поддерживаются **оба варианта AIMP** — **32-bit (x86)** и **64-bit (x64)** (тестировалось на **AIMP 5.4.0.2715**).
 
-1. **Через универсальный пакет `aimp_wrapped.aimppack`** (рекомендуется):
-   - Дважды кликните `aimp_wrapped.aimppack` (структура соответствует спецификации *AIMP Add-on Package*: 32-битная DLL в `aimp_wrapped\aimp_wrapped.dll`, 64-битная в `aimp_wrapped\x64\aimp_wrapped.dll`). Установщик AIMP автоматически выберет нужную архитектуру и установит плагин.
+1. **Через универсальный пакет `aimp_music_recap.aimppack`** (рекомендуется):
+   - Если ранее стояла версия `1.0.0`/`1.0.1`, удалите старую папку `<AIMP>\Plugins\aimp_wrapped\` (история в `%APPDATA%\AIMP\aimp_wrapped\` сохранится).
+   - Дважды кликните `aimp_music_recap.aimppack` (структура соответствует спецификации *AIMP Add-on Package*: 32-битная DLL в `aimp_music_recap\aimp_music_recap.dll`, 64-битная в `aimp_music_recap\x64\aimp_music_recap.dll`). Установщик AIMP автоматически выберет нужную архитектуру и установит плагин.
 2. **Вручную из Releases**:
-   - Для **AIMP 32-bit (x86)**: скачайте `aimp_wrapped-x86.dll`, переименуйте в `aimp_wrapped.dll` и положите в `C:\Program Files (x86)\AIMP\Plugins\aimp_wrapped\aimp_wrapped.dll`.
-   - Для **AIMP 64-bit (x64)**: скачайте `aimp_wrapped-x64.dll`, переименуйте в `aimp_wrapped.dll` и положите в `C:\Program Files\AIMP\Plugins\aimp_wrapped\aimp_wrapped.dll`.
+   - Для **AIMP 32-bit (x86)**: скачайте `aimp_music_recap-x86.dll`, переименуйте в `aimp_music_recap.dll` и положите в `C:\Program Files (x86)\AIMP\Plugins\aimp_music_recap\aimp_music_recap.dll`.
+   - Для **AIMP 64-bit (x64)**: скачайте `aimp_music_recap-x64.dll`, переименуйте в `aimp_music_recap.dll` и положите в `C:\Program Files\AIMP\Plugins\aimp_music_recap\aimp_music_recap.dll`.
 3. **Через PowerShell** (при сборке из исходников):
    - Закройте AIMP и в PowerShell **от имени администратора** выполните `.\install_plugin.ps1` — скрипт определит разрядность `AIMP.exe` по PE-заголовку (`0x014C` → x86, `0x8664` → x64), скопирует нужную DLL и выдаст группе `Users` права на запись в папку плагина.
-4. Запустите (или перезапустите) AIMP и откройте **Утилиты → AIMP Spotify Wrapped (Итоги)**.
+4. Запустите (или перезапустите) AIMP и откройте **Утилиты → AIMP Music Recap (Итоги)**.
 
 ---
 
@@ -193,12 +194,12 @@ aimp_wrapped/
 # 1. Скачать официальный AIMP SDK v5.40 и SQLite3 amalgamation
 powershell -ExecutionPolicy Bypass -File .\setup_deps.ps1
 
-# 2. Собрать обе версии (x64 + x86) и упаковать универсальный build\aimp_wrapped.aimppack
+# 2. Собрать обе версии (x64 + x86) и упаковать build\aimp_music_recap.aimppack и .zip
 .\build_all.bat
 
 # Либо по отдельности:
-.\build_x64.bat   # -> build\x64\aimp_wrapped.dll
-.\build_x86.bat   # -> build\x86\aimp_wrapped.dll
+.\build_x64.bat   # -> build\x64\aimp_music_recap.dll
+.\build_x86.bat   # -> build\x86\aimp_music_recap.dll
 powershell -ExecutionPolicy Bypass -File .\pack_aimppack.ps1
 ```
 
@@ -208,13 +209,13 @@ powershell -ExecutionPolicy Bypass -File .\pack_aimppack.ps1
 
 ### Структура универсального `.aimppack`
 ```text
-aimp_wrapped.aimppack / aimp_wrapped.zip (ZIP)
-└── aimp_wrapped/
-    ├── aimp_wrapped.dll       # 32-bit (x86)
-    ├── ReadMe.txt             # Двуязычное описание (RU/EN)
-    ├── LICENSE.txt            # Лицензия MIT
+aimp_music_recap.aimppack / aimp_music_recap.zip (ZIP)
+└── aimp_music_recap/
+    ├── aimp_music_recap.dll       # 32-bit (x86)
+    ├── ReadMe.txt                     # Двуязычное описание (RU/EN)
+    ├── LICENSE.txt                    # Лицензия MIT
     └── x64/
-        └── aimp_wrapped.dll   # 64-bit (x64)
+        └── aimp_music_recap.dll   # 64-bit (x64)
 ```
 
 ### Запуск тестов
@@ -229,7 +230,7 @@ build\x64\test_harness.exe
 ```
 Тест проверяет:
 - 12 кейсов `artist_utils::ResolveArtist`;
-- загрузку `aimp_wrapped.dll`, наличие экспорта `AIMPPluginGetHeader`, имя и категорию плагина;
+- загрузку `aimp_music_recap.dll`, наличие экспорта `AIMPPluginGetHeader`, имя и категорию плагина;
 - генерацию валидного UTF-8 отчёта во временной директории `%TEMP%\aimp_wrapped_test_data\`.
 
 ---
@@ -239,8 +240,8 @@ build\x64\test_harness.exe
 - **В отчёте 0 треков и в строке «Источники» ошибка `0x80070005` (`E_ACCESSDENIED`)**:
   - Убедитесь, что используется актуальная сборка, где `PrepareLibraryQueryOnMainThread()` выполняется в главном потоке плеера.
 - **Где лежат мои логи и отчёт?**
-  - В `<AIMP>\Plugins\aimp_wrapped\`, если у AIMP есть права на запись в эту папку; иначе в `%APPDATA%\AIMP\aimp_wrapped\`.
-- **Не удаётся заменить `aimp_wrapped.dll` при обновлении**:
+  - В `<AIMP>\Plugins\aimp_music_recap\`, если у AIMP есть права на запись в эту папку; иначе в `%APPDATA%\AIMP\aimp_wrapped\` (история сохраняется при обновлении с 1.0.0/1.0.1).
+- **Не удаётся заменить `aimp_music_recap.dll` при обновлении**:
   - Полностью закройте AIMP (проверьте, что он не свёрнут в трей) и выполните копирование/установку от имени администратора.
 - **Графики «По месяцам» и «Суточный ритм» пустые сразу после установки**:
   - Встроенная база AIMP хранит только общее число запусков и дату последнего воспроизведения (`LastPlayback`). Помесячная и почасовая статистика автоматически наполняется по мере прослушивания треков с установленным плагином.
@@ -249,8 +250,8 @@ build\x64\test_harness.exe
 
 ## Зависимости и лицензии
 
-- Код плагина **AIMP Spotify Wrapped** распространяется под лицензией [MIT](LICENSE).
+- Код плагина **AIMP Music Recap** распространяется под лицензией [MIT](LICENSE).
 - При сборке используются внешние компоненты (загружаются скриптом `setup_deps.ps1` и не включены в репозиторий):
   - **AIMP SDK v5.40** (заголовки `api*.h`) — © Artem Izmaylov ([aimp.ru](https://www.aimp.ru/)).
   - **SQLite3 Amalgamation** — общественное достояние ([sqlite.org](https://www.sqlite.org/)).
-- Проект **не аффилирован со Spotify AB**; все права на торговую марку Spotify принадлежат их владельцам.
+

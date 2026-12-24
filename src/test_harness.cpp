@@ -47,7 +47,7 @@ int wmain() {
     std::printf("All 12 artist inference unit tests passed!\n");
 
     std::wstring exeDir = GetExeDirectory();
-    std::wstring dllPath = exeDir + L"\\aimp_wrapped.dll";
+    std::wstring dllPath = exeDir + L"\\aimp_music_recap.dll";
     HMODULE mod = LoadLibraryW(dllPath.c_str());
     if (!mod) {
         std::printf("LoadLibraryW failed: %lu\n", GetLastError());

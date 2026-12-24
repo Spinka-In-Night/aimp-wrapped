@@ -29,20 +29,20 @@ if ($machine -eq 0x8664) {
     throw ("Unsupported AIMP.exe PE machine type: 0x{0:X4}" -f $machine)
 }
 
-$src = Join-Path $PSScriptRoot "build\$arch\aimp_wrapped.dll"
+$src = Join-Path $PSScriptRoot "build\$arch\aimp_music_recap.dll"
 if (-not (Test-Path $src)) {
     throw "DLL for $arch not found at $src. Run build_$arch.bat or build_all.bat first."
 }
 
-$dstDir = Join-Path $aimpDir "Plugins\aimp_wrapped"
+$dstDir = Join-Path $aimpDir "Plugins\aimp_music_recap"
 try {
     New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
-    Copy-Item -Force -Path $src -Destination (Join-Path $dstDir "aimp_wrapped.dll")
-    # Allow standard user writes inside aimp_wrapped folder so logs and HTML report can live right next to the DLL
+    Copy-Item -Force -Path $src -Destination (Join-Path $dstDir "aimp_music_recap.dll")
+    # Allow standard user writes inside plugin folder so logs and HTML report can live right next to the DLL
     icacls $dstDir /grant "BUILTIN\Users:(OI)(CI)(M)" /T | Out-Null
-    Write-Host "[OK] Detected AIMP ($arch). Installed to $dstDir\aimp_wrapped.dll"
+    Write-Host "[OK] Detected AIMP ($arch). Installed to $dstDir\aimp_music_recap.dll"
     Write-Host "Restart AIMP if it is running to load the plugin."
 } catch {
-    Write-Error "Failed to write to $dstDir. Close AIMP and run install_plugin.bat as Administrator. Details: $($_.Exception.Message)"
+    Write-Error "Failed to write to $dstDir. Close AIMP and run install_plugin.ps1 as Administrator. Details: $($_.Exception.Message)"
     exit 1
 }

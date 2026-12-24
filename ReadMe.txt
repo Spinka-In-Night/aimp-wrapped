@@ -1,38 +1,40 @@
-AIMP Spotify Wrapped v1.0.1 (x86 & x64)
-=========================================
+AIMP Music Recap v1.0.2 (x86 & x64)
+=====================================
 
 [RU]
-Нативный C++ плагин для AIMP (32-bit и 64-bit), который в фоне записывает
-историю прослушиваний с точными датами и генерирует интерактивный офлайн
-HTML-отчёт в стиле Spotify Wrapped.
+Плагин для AIMP (32-bit и 64-bit), который локально считает вашу статистику
+прослушиваний и по нажатию «Утилиты -> AIMP Music Recap (Итоги)» открывает в
+браузере офлайн HTML-страницу с итогами: за всё время и за текущий год.
 
-Отказ от ответственности: плагин не аффилирован со Spotify AB и не связан
-с официальным сервисом Spotify. Проект вдохновлён форматом «Spotify Wrapped».
+Плагин работает полностью локально с вашими файлами и фонотекой AIMP —
+к сторонним стриминговым сервисам он отношения не имеет.
 
 Поддерживаемые версии:
-- AIMP v5.40+ (SDK v5.40), x86 (32-bit) и x64 (64-bit).
+- AIMP v5.40+ / v6.00+ (SDK v5.40), x86 (32-bit) и x64 (64-bit).
 - Зависимости: только системные DLL Windows (USER32, SHELL32, ole32, KERNEL32).
 
-Возможности:
-- Пункт меню «Утилиты -> AIMP Spotify Wrapped (Итоги)» и действие для горячей клавиши.
-- Фоновый перехват событий плеера и запись истории в SQLite (aimp_wrapped_history.db)
-  и JSON Lines (aimp_wrapped_history.jsonl) в папке плагина или %APPDATA%\AIMP\aimp_wrapped\.
-- Потокобезопасное чтение базы фонотеки AIMP 5 (Local.adb) через официальный
-  интерфейс IAIMPServiceMusicLibrary.
-- Умное определение исполнителя для пустых тегов и «.» по имени папки/файла.
-- Самодостаточный HTML-отчёт (тёмная тема, переключатель «За всё время / Этот год»,
-  топы треков/исполнителей/альбомов/жанров/форматов, распределение по оценкам,
-  графики по месяцам и часам, режим скриншота и сохранение карточки в PNG).
+Что показывает отчёт:
+- Переключатель «За всё время / Этот год».
+- Общее время прослушивания, число запусков, уникальные треки и исполнители.
+- Топ-10 треков, исполнителей и альбомов.
+- Жанры, форматы файлов и распределение по оценкам (1-5 звёзд).
+- Активность по месяцам и по часам суток (на основе локального лога плагина).
+- Компактная карточка для скриншота с сохранением в PNG.
 
 Установка:
-1. Откройте aimp_wrapped.aimppack (установщик AIMP автоматически выберет x86 или x64),
-   ЛИБО распакуйте папку aimp_wrapped в <AIMP>\Plugins\ (для x64 используйте DLL из x64\).
-2. Перезапустите AIMP и откройте «Утилиты -> AIMP Spotify Wrapped (Итоги)».
+1. Если ранее стояла старая папка <AIMP>\Plugins\aimp_wrapped\ или
+   aimp_spotify_wrapped\, удалите её (история в %APPDATA%\AIMP\aimp_wrapped\ сохранится).
+2. Откройте aimp_music_recap.aimppack — установщик AIMP сам выберет x86 или x64,
+   ЛИБО распакуйте папку aimp_music_recap в <AIMP>\Plugins\ (x64 DLL лежит в x64\).
+3. Перезапустите AIMP и откройте «Утилиты -> AIMP Music Recap (Итоги)».
 
 История изменений:
+- 1.0.2 (2026-12-24):
+  * Плагин переименован в AIMP Music Recap (aimp_music_recap.dll, пакет и метаданные),
+    чтобы не путать ни с wrapper-плагинами, ни с сервисом Spotify.
+  * История прослушиваний по-прежнему читается из %APPDATA%\AIMP\aimp_wrapped\.
 - 1.0.1 (2026-12-24):
-  * Плагин переименован в AIMP Spotify Wrapped (в InfoGet, меню, HTML-отчёте и метаданных).
-  * Удалён избыточный fallback на legacy AIMP.db (AIMP 5 сам конвертирует базу при старте).
+  * Удалён лишний fallback на legacy AIMP.db (AIMP 5+ сам конвертирует базу при старте).
   * Добавлен двуязычный ReadMe.txt и LICENSE.txt внутри пакета.
 - 1.0.0 (2026-12-24):
   * Первый публичный релиз (x86 и x64).
@@ -40,29 +42,31 @@ HTML-отчёт в стиле Spotify Wrapped.
 --------------------------------------------------------------------
 
 [EN]
-A native C++ plugin for AIMP (32-bit and 64-bit) that logs your playback
-history with exact timestamps in the background and generates a self-contained
-offline Spotify Wrapped-style HTML report.
+A native C++ plugin for AIMP (32-bit and 64-bit) that tracks your local playback
+history with timestamps and opens an offline HTML recap report from
+"Utilities -> AIMP Music Recap".
 
-Disclaimer: Not affiliated with Spotify AB. Inspired by the Spotify Wrapped format.
+Works entirely offline with your local AIMP library — not connected to any
+external streaming service.
 
 Compatibility:
-- AIMP v5.40+ (SDK v5.40), x86 (32-bit) and x64 (64-bit).
+- AIMP v5.40+ / v6.00+ (SDK v5.40), x86 (32-bit) and x64 (64-bit).
 - Dependencies: Windows system DLLs only (USER32, SHELL32, ole32, KERNEL32).
 
 Features:
-- Menu item "Utilities -> AIMP Spotify Wrapped" and a hotkey-bindable action.
-- Background playback event tracking stored in SQLite (aimp_wrapped_history.db)
-  and JSON Lines (aimp_wrapped_history.jsonl) in the plugin folder or %APPDATA%\AIMP\aimp_wrapped\.
-- Thread-safe reading of AIMP 5 Music Library (Local.adb) via IAIMPServiceMusicLibrary.
-- Smart artist inference for empty / "." Artist tags from folder or filename.
-- Offline dark-theme HTML report (All Time / This Year toggle, Top 10 tracks/artists/albums,
-  genres, formats, ratings distribution, monthly & hourly charts, share card PNG export).
+- "All Time / This Year" toggle.
+- Total listening time, play count, unique tracks & artists.
+- Top 10 tracks, artists and albums.
+- Genres, audio formats and ratings distribution (1-5 stars).
+- Monthly and hourly activity charts based on the local playback log.
+- Compact share card with offline PNG export.
 
 Installation:
-1. Open aimp_wrapped.aimppack (AIMP installer automatically picks x86 or x64),
-   OR extract the aimp_wrapped folder into <AIMP>\Plugins\ (x64 DLL is in aimp_wrapped\x64\).
-2. Restart AIMP and open "Utilities -> AIMP Spotify Wrapped".
+1. If upgrading from older aimp_wrapped / aimp_spotify_wrapped folder, delete it
+   from <AIMP>\Plugins\ (your history in %APPDATA%\AIMP\aimp_wrapped\ is kept).
+2. Open aimp_music_recap.aimppack (AIMP picks x86 or x64 automatically),
+   OR extract aimp_music_recap folder into <AIMP>\Plugins\ (x64 DLL is in x64\).
+3. Restart AIMP and open "Utilities -> AIMP Music Recap".
 
 Source code & releases / Исходный код и релизы:
 https://github.com/Spinka-In-Night/aimp-wrapped
