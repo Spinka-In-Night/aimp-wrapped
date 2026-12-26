@@ -22,7 +22,10 @@ struct LibraryQueryContext {
 
 class HistoryStore {
 public:
-    HistoryStore() = default;
+    HistoryStore();
+    ~HistoryStore();
+    HistoryStore(const HistoryStore&) = delete;
+    HistoryStore& operator=(const HistoryStore&) = delete;
 
     void Init(const std::wstring& pluginDir, const std::wstring& aimpProfileDir, const std::wstring& aimpAudioLibDir);
 
@@ -35,8 +38,10 @@ public:
     WrappedReportData BuildReportData(const LibraryQueryContext& ctx);
 
 private:
+    mutable CRITICAL_SECTION dbCs_{};
     std::wstring pluginDir_;
     std::wstring profileDataDir_;
+    std::wstring legacyProfileDataDir_;
     std::wstring activeDataDir_;
     std::wstring historyDbPath_;
     std::wstring historyJsonlPath_;
@@ -44,5 +49,5 @@ private:
     bool EnsureSchema(const std::wstring& dbPath);
     bool AppendJsonl(const PlayLogEntry& entry);
     void LoadHistoryFromDb(const std::wstring& dbPath, std::vector<PlayLogEntry>& out) const;
-    void LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::vector<LibraryTrack>& out, std::string& sourceInfo) const;
+    void LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::vector<LibraryTrack>& out, std::string& sourceInfo, int& sdkCount, std::string& sdkErr) const;
 };

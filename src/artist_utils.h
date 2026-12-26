@@ -1,6 +1,5 @@
 #pragma once
 
-#include <regex>
 #include <string>
 #include <vector>
 #include "com_helpers.h"
@@ -49,19 +48,40 @@ inline bool IsMissingArtist(const std::string& rawArtist) {
            low == L"unknown";
 }
 
+inline std::wstring StripBracketed(const std::wstring& input, wchar_t openCh, wchar_t closeCh) {
+    std::wstring out;
+    out.reserve(input.size());
+    size_t i = 0;
+    while (i < input.size()) {
+        if (input[i] == openCh) {
+            size_t closePos = input.find(closeCh, i + 1);
+            if (closePos != std::wstring::npos) {
+                out.push_back(L' ');
+                i = closePos + 1;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+        ++i;
+    }
+    return out;
+}
+
 inline std::wstring CleanFolderArtistWide(const std::wstring& folderRaw) {
     std::wstring s = TrimWide(folderRaw);
     if (s.empty()) return {};
 
     // Remove everything in [...] and (...) brackets, e.g. [Vinyl], (mp3), [FLAC], (2006-2018)
-    static const std::wregex reSquare(L"\\[[^\\]]*\\]");
-    static const std::wregex reRound(L"\\([^)]*\\)");
-    s = std::regex_replace(s, reSquare, L" ");
-    s = std::regex_replace(s, reRound, L" ");
+    s = StripBracketed(s, L'[', L']');
+    s = StripBracketed(s, L'(', L')');
 
     // Remove everything starting from bullet symbol (● Дискография, • Дискография)
-    static const std::wregex reBullet(L"\\s*[\\u25CF\\u2022].*$");
-    s = std::regex_replace(s, reBullet, L"");
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == L'\u25CF' || s[i] == L'\u2022') {
+            s.resize(i);
+            break;
+        }
+    }
 
     s = CollapseSpacesWide(s);
 

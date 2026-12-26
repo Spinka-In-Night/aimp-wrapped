@@ -38,9 +38,14 @@ $dstDir = Join-Path $aimpDir "Plugins\aimp_music_recap"
 try {
     New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
     Copy-Item -Force -Path $src -Destination (Join-Path $dstDir "aimp_music_recap.dll")
-    # Allow standard user writes inside plugin folder so logs and HTML report can live right next to the DLL
-    icacls $dstDir /grant "BUILTIN\Users:(OI)(CI)(M)" /T | Out-Null
+    $langsSrc = Join-Path $PSScriptRoot "Langs"
+    if (Test-Path $langsSrc) {
+        $langsDst = Join-Path $dstDir "Langs"
+        New-Item -ItemType Directory -Force -Path $langsDst | Out-Null
+        Copy-Item -Force -Path (Join-Path $langsSrc "*.lng") -Destination $langsDst
+    }
     Write-Host "[OK] Detected AIMP ($arch). Installed to $dstDir\aimp_music_recap.dll"
+    Write-Host "Plugin data and reports are stored per-user inside AIMP's profile folder."
     Write-Host "Restart AIMP if it is running to load the plugin."
 } catch {
     Write-Error "Failed to write to $dstDir. Close AIMP and run install_plugin.ps1 as Administrator. Details: $($_.Exception.Message)"

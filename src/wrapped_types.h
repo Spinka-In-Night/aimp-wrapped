@@ -79,8 +79,12 @@ struct WrappedPeriodStats {
 
 struct WrappedReportData {
     int currentYear = 2026;
+    std::string lang = "ru"; // "ru" or "en"
     std::string generatedIso;
     std::string dataSourceSummary;
+    int sdkLoadedTracks = 0;
+    int logLoadedEvents = 0;
+    std::string sdkError;
     WrappedPeriodStats allTime;
     WrappedPeriodStats thisYear;
 };

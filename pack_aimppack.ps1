@@ -35,6 +35,15 @@ if (Test-Path $licensePath) {
     Copy-Item -Force -Path $licensePath -Destination (Join-Path $pkgRoot "LICENSE.txt")
     Write-Host "[+] Added LICENSE.txt"
 }
+$langsDir = Join-Path $root "Langs"
+if (Test-Path $langsDir) {
+    $pkgLangs = Join-Path $pkgRoot "Langs"
+    New-Item -ItemType Directory -Force -Path $pkgLangs | Out-Null
+    Get-ChildItem -Path $langsDir -Filter "*.lng" | ForEach-Object {
+        Copy-Item -Force -Path $_.FullName -Destination (Join-Path $pkgLangs $_.Name)
+        Write-Host "[+] Added localization: aimp_music_recap\Langs\$($_.Name)"
+    }
+}
 
 $zipOut = Join-Path $root "build\aimp_music_recap.zip"
 $packOut = Join-Path $root "build\aimp_music_recap.aimppack"

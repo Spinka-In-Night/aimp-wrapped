@@ -84,16 +84,56 @@ std::string ExtractFileExtUpper(const std::string& path) {
     return {};
 }
 
+double SanitizeSeconds(double v) {
+    if (!std::isfinite(v) || v <= 0.0) return 0.0;
+    // Cap a single track/play entry at 1 year of continuous audio to prevent corrupted metadata overflow
+    constexpr double kMaxSingleSec = 365.0 * 86400.0;
+    return (v > kMaxSingleSec) ? kMaxSingleSec : v;
+}
+
+double SanitizeTotalSeconds(double v) {
+    if (!std::isfinite(v) || v <= 0.0) return 0.0;
+    constexpr double kMaxTotalSec = 1e12;
+    return (v > kMaxTotalSec) ? kMaxTotalSec : v;
+}
+
+long long RoundedSeconds(double v) {
+    return std::llround(SanitizeTotalSeconds(v));
+}
+
+std::string FormatFixed2Invariant(double v) {
+    double safe = SanitizeSeconds(v);
+    long long centis = std::llround(safe * 100.0);
+    if (centis < 0) centis = 0;
+    long long whole = centis / 100;
+    long long frac = centis % 100;
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%lld.%02lld", whole, frac);
+    return std::string(buf);
+}
+
+struct ScopedCsLock {
+    CRITICAL_SECTION* cs;
+    explicit ScopedCsLock(CRITICAL_SECTION* c) : cs(c) { EnterCriticalSection(cs); }
+    ~ScopedCsLock() { LeaveCriticalSection(cs); }
+};
+
 int64_t DelphiDateTimeToUnix(double dt, int* outYear = nullptr) {
     if (outYear) *outYear = 0;
-    if (dt <= 1.0) return 0;
-    int64_t unixSec = static_cast<int64_t>(std::llround((dt - 25569.0) * 86400.0));
+    // Valid range: 1970-01-01 (25569.0) .. 9999-12-31 (2958465.0)
+    // Delphi TDateTime in AIMP Local.adb stores local wall-clock time (no timezone),
+    // so (dt - 25569.0) * 86400.0 decoded via _gmtime64_s yields the exact stored calendar year
+    // without double-applying the local timezone offset.
+    if (!std::isfinite(dt) || dt <= 25569.0 || dt >= 2958465.0) return 0;
+    double secD = (dt - 25569.0) * 86400.0;
+    if (!std::isfinite(secD) || secD <= 0.0) return 0;
+    int64_t unixSec = static_cast<int64_t>(std::llround(secD));
     if (unixSec <= 0) return 0;
     if (outYear) {
         __time64_t t = static_cast<__time64_t>(unixSec);
-        struct tm tmUtc {};
-        if (_gmtime64_s(&tmUtc, &t) == 0) {
-            *outYear = tmUtc.tm_year + 1900;
+        struct tm tmVal {};
+        if (_gmtime64_s(&tmVal, &t) == 0) {
+            *outYear = tmVal.tm_year + 1900;
         }
     }
     return unixSec;
@@ -178,32 +218,45 @@ int ClampMark(int m) {
 
 } // namespace
 
+HistoryStore::HistoryStore() {
+    InitializeCriticalSection(&dbCs_);
+}
+
+HistoryStore::~HistoryStore() {
+    DeleteCriticalSection(&dbCs_);
+}
+
 void HistoryStore::Init(const std::wstring& pluginDir, const std::wstring& aimpProfileDir, const std::wstring& aimpAudioLibDir) {
+    ScopedCsLock lock(&dbCs_);
     (void)aimpAudioLibDir;
     pluginDir_ = pluginDir;
 
-    profileDataDir_ = aimpProfileDir;
-    if (!profileDataDir_.empty()) {
-        if (profileDataDir_.back() != L'\\' && profileDataDir_.back() != L'/') profileDataDir_ += L'\\';
-        profileDataDir_ += L"aimp_wrapped";
+    // Always store plugin database, logs, and HTML report inside AIMP's user profile folder
+    // (AIMP_CORE_PATH_PROFILE), never inside the shared Plugins directory.
+    if (!aimpProfileDir.empty()) {
+        std::wstring base = aimpProfileDir;
+        if (base.back() != L'\\' && base.back() != L'/') base += L'\\';
+        profileDataDir_ = base + L"aimp_music_recap";
+        legacyProfileDataDir_ = base + L"aimp_wrapped";
+    } else {
+        profileDataDir_.clear();
+        legacyProfileDataDir_.clear();
     }
 
-    if (!pluginDir_.empty() && CanWriteToDirectory(pluginDir_)) {
-        activeDataDir_ = pluginDir_;
-    } else if (!profileDataDir_.empty() && CanWriteToDirectory(profileDataDir_)) {
+    if (!profileDataDir_.empty() && CanWriteToDirectory(profileDataDir_)) {
         activeDataDir_ = profileDataDir_;
     } else {
         wchar_t tmp[MAX_PATH] = {};
         GetTempPathW(MAX_PATH, tmp);
-        activeDataDir_ = std::wstring(tmp) + L"aimp_wrapped";
+        activeDataDir_ = std::wstring(tmp) + L"aimp_music_recap";
         EnsureDirectoryExists(activeDataDir_);
     }
 
     if (!activeDataDir_.empty() && activeDataDir_.back() != L'\\' && activeDataDir_.back() != L'/') {
         activeDataDir_ += L'\\';
     }
-    historyDbPath_ = activeDataDir_ + L"aimp_wrapped_history.db";
-    historyJsonlPath_ = activeDataDir_ + L"aimp_wrapped_history.jsonl";
+    historyDbPath_ = activeDataDir_ + L"aimp_music_recap_history.db";
+    historyJsonlPath_ = activeDataDir_ + L"aimp_music_recap_history.jsonl";
 
     EnsureSchema(historyDbPath_);
 }
@@ -215,6 +268,7 @@ bool HistoryStore::EnsureSchema(const std::wstring& dbPath) {
         if (db) sqlite3_close(db);
         return false;
     }
+    sqlite3_busy_timeout(db, 500);
 
     const char* sql =
         "PRAGMA journal_mode=WAL;"
@@ -264,9 +318,8 @@ bool HistoryStore::AppendJsonl(const PlayLogEntry& entry) {
                       tmLoc.tm_hour, tmLoc.tm_min, tmLoc.tm_sec);
     }
 
-    char numBuf[128];
-    std::snprintf(numBuf, sizeof(numBuf), "%.2f,\"listened\":%.2f,\"mark\":%d",
-                  entry.durationSec, entry.listenedSec, entry.userMark);
+    std::string durStr = FormatFixed2Invariant(entry.durationSec);
+    std::string listenedStr = FormatFixed2Invariant(entry.listenedSec);
 
     std::string line = "{";
     line += "\"ts\":" + std::to_string(entry.ts);
@@ -283,7 +336,9 @@ bool HistoryStore::AppendJsonl(const PlayLogEntry& entry) {
     line += ",\"year_tag\":\"" + JsonEscape(entry.yearTag) + "\"";
     line += ",\"format\":\"" + JsonEscape(entry.fileFormat) + "\"";
     line += ",\"file\":\"" + JsonEscape(entry.filePath) + "\"";
-    line += ",\"duration\":" + std::string(numBuf);
+    line += ",\"duration\":" + durStr;
+    line += ",\"listened\":" + listenedStr;
+    line += ",\"mark\":" + std::to_string(ClampMark(entry.userMark));
     line += "}\r\n";
 
     DWORD written = 0;
@@ -293,12 +348,14 @@ bool HistoryStore::AppendJsonl(const PlayLogEntry& entry) {
 }
 
 bool HistoryStore::AppendPlay(const PlayLogEntry& entry) {
+    ScopedCsLock lock(&dbCs_);
     if (historyDbPath_.empty()) return false;
     sqlite3* db = nullptr;
     if (sqlite3_open_v2(WideToUtf8(historyDbPath_).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
         if (db) sqlite3_close(db);
         return false;
     }
+    sqlite3_busy_timeout(db, 250);
 
     const char* sql =
         "INSERT INTO plays (ts, year, month, day, hour, event, file_path, title, artist, album, album_artist, genre, year_tag, file_format, duration_sec, listened_sec, user_mark) "
@@ -321,8 +378,8 @@ bool HistoryStore::AppendPlay(const PlayLogEntry& entry) {
         sqlite3_bind_text(stmt, 12, entry.genre.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 13, entry.yearTag.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 14, entry.fileFormat.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(stmt, 15, entry.durationSec);
-        sqlite3_bind_double(stmt, 16, entry.listenedSec);
+        sqlite3_bind_double(stmt, 15, SanitizeSeconds(entry.durationSec));
+        sqlite3_bind_double(stmt, 16, SanitizeSeconds(entry.listenedSec));
         sqlite3_bind_int(stmt, 17, ClampMark(entry.userMark));
 
         ok = (sqlite3_step(stmt) == SQLITE_DONE);
@@ -343,6 +400,7 @@ void HistoryStore::LoadHistoryFromDb(const std::wstring& dbPath, std::vector<Pla
         if (db) sqlite3_close(db);
         return;
     }
+    sqlite3_busy_timeout(db, 3000);
 
     const char* sql =
         "SELECT ts, year, month, day, hour, event, file_path, title, artist, album, album_artist, genre, year_tag, file_format, duration_sec, listened_sec, user_mark "
@@ -366,8 +424,8 @@ void HistoryStore::LoadHistoryFromDb(const std::wstring& dbPath, std::vector<Pla
             e.genre = SqliteText(stmt, 11);
             e.yearTag = SqliteText(stmt, 12);
             e.fileFormat = SqliteText(stmt, 13);
-            e.durationSec = sqlite3_column_double(stmt, 14);
-            e.listenedSec = sqlite3_column_double(stmt, 15);
+            e.durationSec = SanitizeSeconds(sqlite3_column_double(stmt, 14));
+            e.listenedSec = SanitizeSeconds(sqlite3_column_double(stmt, 15));
             e.userMark = ClampMark(sqlite3_column_int(stmt, 16));
             if (e.title.empty()) e.title = ExtractFilenameTitle(e.filePath);
             if (e.fileFormat.empty()) e.fileFormat = ExtractFileExtUpper(e.filePath);
@@ -439,11 +497,14 @@ void HistoryStore::PrepareLibraryQueryOnMainThread(IAIMPCore* core, LibraryQuery
     ctx.mlInitStep = "ok";
 }
 
-void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::vector<LibraryTrack>& out, std::string& sourceInfo) const {
+void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::vector<LibraryTrack>& out, std::string& sourceInfo, int& sdkCount, std::string& sdkErr) const {
+    sdkCount = 0;
+    sdkErr.clear();
     if (!ctx.storage2 || !ctx.fields) {
         if (!ctx.mlInitStep.empty() && ctx.mlInitStep != "core=null") {
             char buf[96];
             std::snprintf(buf, sizeof(buf), "Local.adb: %s (0x%08X)", ctx.mlInitStep.c_str(), static_cast<unsigned>(ctx.mlInitHr));
+            sdkErr = buf;
             if (!sourceInfo.empty()) sourceInfo += " + ";
             sourceInfo += buf;
         }
@@ -475,7 +536,7 @@ void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::v
             t.yearTag = SelectionString(sel.get(), 6);
             t.fileFormat = ToUpperAscii(SelectionString(sel.get(), 7));
             if (t.fileFormat.empty()) t.fileFormat = ExtractFileExtUpper(t.filePath);
-            t.durationSec = std::max(0.0, sel->GetValueAsFloat(8));
+            t.durationSec = SanitizeSeconds(sel->GetValueAsFloat(8));
             t.playbackCount = std::max(0, sel->GetValueAsInt32(9));
             t.lastPlaybackTs = DelphiDateTimeToUnix(sel->GetValueAsFloat(10), &t.lastPlaybackYear);
             DelphiDateTimeToUnix(sel->GetValueAsFloat(11), &t.addedYear);
@@ -523,11 +584,13 @@ void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::v
     }
 
     if (count > 0) {
+        sdkCount = count;
         if (!sourceInfo.empty()) sourceInfo += " + ";
         sourceInfo += "AIMP Local.adb (" + std::to_string(count) + " треков)";
     } else if (FAILED(lastHr)) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Local.adb GetData err 0x%08X", static_cast<unsigned>(lastHr));
+        sdkErr = buf;
         if (!sourceInfo.empty()) sourceInfo += " + ";
         sourceInfo += buf;
     }
@@ -535,11 +598,11 @@ void HistoryStore::LoadLibraryFromAimpSdk(const LibraryQueryContext& ctx, std::v
 
 std::wstring HistoryStore::GetReportOutputPath() const {
     if (!activeDataDir_.empty() && CanWriteToDirectory(activeDataDir_)) {
-        return activeDataDir_ + L"aimp_wrapped_report.html";
+        return activeDataDir_ + L"aimp_music_recap_report.html";
     }
     wchar_t tmp[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, tmp);
-    return std::wstring(tmp) + L"aimp_wrapped_report.html";
+    return std::wstring(tmp) + L"aimp_music_recap_report.html";
 }
 
 WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) {
@@ -558,7 +621,7 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
 
     std::vector<LibraryTrack> dbTracks;
     std::string sourceInfo;
-    LoadLibraryFromAimpSdk(ctx, dbTracks, sourceInfo);
+    LoadLibraryFromAimpSdk(ctx, dbTracks, sourceInfo, report.sdkLoadedTracks, report.sdkError);
 
     // Deduplicate dbTracks by filePathLower
     std::unordered_map<std::string, LibraryTrack> dbByPath;
@@ -575,15 +638,42 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
         }
     }
 
-    // Load local timestamped play log(s)
+    // Load local timestamped play log(s) — active profile DB + read-only legacy locations for seamless upgrade
+    std::vector<PlayLogEntry> rawLogEntries;
+    auto tryLoadDb = [&](const std::wstring& path) {
+        if (path.empty()) return;
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            LoadHistoryFromDb(path, rawLogEntries);
+        }
+    };
+
+    tryLoadDb(historyDbPath_);
+    if (!legacyProfileDataDir_.empty()) {
+        std::wstring legacyDb = legacyProfileDataDir_ + L"\\aimp_wrapped_history.db";
+        if (legacyDb != historyDbPath_) tryLoadDb(legacyDb);
+    }
+    if (!pluginDir_.empty()) {
+        std::wstring pDir = pluginDir_;
+        if (pDir.back() != L'\\' && pDir.back() != L'/') pDir += L'\\';
+        std::wstring legacyPluginDb1 = pDir + L"aimp_wrapped_history.db";
+        std::wstring legacyPluginDb2 = pDir + L"aimp_music_recap_history.db";
+        if (legacyPluginDb1 != historyDbPath_) tryLoadDb(legacyPluginDb1);
+        if (legacyPluginDb2 != historyDbPath_) tryLoadDb(legacyPluginDb2);
+    }
+
+    // Deduplicate merged history entries by (ts, filePathLower)
     std::vector<PlayLogEntry> logEntries;
-    LoadHistoryFromDb(historyDbPath_, logEntries);
-    if (!profileDataDir_.empty()) {
-        std::wstring altDb = profileDataDir_ + L"\\aimp_wrapped_history.db";
-        if (altDb != historyDbPath_) {
-            LoadHistoryFromDb(altDb, logEntries);
+    logEntries.reserve(rawLogEntries.size());
+    std::unordered_set<std::string> seenLogKeys;
+    seenLogKeys.reserve(rawLogEntries.size() + 16);
+    for (auto& e : rawLogEntries) {
+        std::string k = std::to_string(e.ts) + "|" + (!e.filePathLower.empty() ? e.filePathLower : ToLowerUtf8(e.artist + "|" + e.title));
+        if (seenLogKeys.insert(k).second) {
+            logEntries.push_back(std::move(e));
         }
     }
+
+    report.logLoadedEvents = static_cast<int>(logEntries.size());
     if (!logEntries.empty()) {
         if (!sourceInfo.empty()) sourceInfo += " + ";
         sourceInfo += "Лог прослушиваний (" + std::to_string(logEntries.size()) + " событий)";
@@ -807,9 +897,12 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
         auto sortAndSlice = [](std::vector<RankedItem>& vec, size_t limit) {
             std::sort(vec.begin(), vec.end(), [](const RankedItem& a, const RankedItem& b) {
                 if (a.plays != b.plays) return a.plays > b.plays;
-                if (std::abs(a.totalSeconds - b.totalSeconds) > 0.5) return a.totalSeconds > b.totalSeconds;
+                long long sa = RoundedSeconds(a.totalSeconds);
+                long long sb = RoundedSeconds(b.totalSeconds);
+                if (sa != sb) return sa > sb;
                 if (a.trackCount != b.trackCount) return a.trackCount > b.trackCount;
-                return a.name < b.name;
+                if (a.name != b.name) return a.name < b.name;
+                return a.subtitle < b.subtitle;
             });
             if (vec.size() > limit) vec.resize(limit);
         };
@@ -837,7 +930,8 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
         }
         std::sort(st.topFormats.begin(), st.topFormats.end(), [](const RankedItem& a, const RankedItem& b) {
             if (a.plays != b.plays) return a.plays > b.plays;
-            return a.trackCount > b.trackCount;
+            if (a.trackCount != b.trackCount) return a.trackCount > b.trackCount;
+            return a.name < b.name;
         });
         if (st.topFormats.size() > 6) st.topFormats.resize(6);
 
@@ -907,8 +1001,11 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
 
             std::sort(fbTracks.begin(), fbTracks.end(), [](const RankedItem& a, const RankedItem& b) {
                 if (a.mark != b.mark) return a.mark > b.mark;
-                if (std::abs(a.totalSeconds - b.totalSeconds) > 0.5) return a.totalSeconds > b.totalSeconds;
-                return a.name < b.name;
+                long long sa = RoundedSeconds(a.totalSeconds);
+                long long sb = RoundedSeconds(b.totalSeconds);
+                if (sa != sb) return sa > sb;
+                if (a.name != b.name) return a.name < b.name;
+                return a.subtitle < b.subtitle;
             });
             if (fbTracks.size() > 15) fbTracks.resize(15);
             st.topTracks = std::move(fbTracks);
@@ -916,8 +1013,11 @@ WrappedReportData HistoryStore::BuildReportData(const LibraryQueryContext& ctx) 
             auto sortFbGroup = [](std::vector<RankedItem>& vec, size_t limit) {
                 std::sort(vec.begin(), vec.end(), [](const RankedItem& a, const RankedItem& b) {
                     if (a.trackCount != b.trackCount) return a.trackCount > b.trackCount;
-                    if (std::abs(a.totalSeconds - b.totalSeconds) > 0.5) return a.totalSeconds > b.totalSeconds;
-                    return a.name < b.name;
+                    long long sa = RoundedSeconds(a.totalSeconds);
+                    long long sb = RoundedSeconds(b.totalSeconds);
+                    if (sa != sb) return sa > sb;
+                    if (a.name != b.name) return a.name < b.name;
+                    return a.subtitle < b.subtitle;
                 });
                 if (vec.size() > limit) vec.resize(limit);
             };

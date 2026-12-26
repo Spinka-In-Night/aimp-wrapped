@@ -4,16 +4,20 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <ctime>
+#include <cwchar>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "apiActions.h"
 #include "apiCore.h"
 #include "apiFileManager.h"
 #include "apiMenu.h"
 #include "apiMessages.h"
+#include "apiMUI.h"
 #include "apiObjects.h"
 #include "apiPlayer.h"
 #include "apiPlugin.h"
@@ -28,12 +32,18 @@ namespace {
 HMODULE g_hModule = nullptr;
 
 std::wstring GetModuleDirectory(HMODULE mod) {
-    wchar_t buf[MAX_PATH] = {};
-    DWORD len = GetModuleFileNameW(mod, buf, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH) return {};
-    std::wstring path(buf, len);
-    size_t pos = path.find_last_of(L"\\/");
-    return (pos == std::wstring::npos) ? L"" : path.substr(0, pos);
+    std::vector<wchar_t> buf(MAX_PATH);
+    for (;;) {
+        DWORD len = GetModuleFileNameW(mod, buf.data(), static_cast<DWORD>(buf.size()));
+        if (len == 0) return {};
+        if (len < buf.size() - 1) {
+            std::wstring path(buf.data(), len);
+            size_t pos = path.find_last_of(L"\\/");
+            return (pos == std::wstring::npos) ? L"" : path.substr(0, pos);
+        }
+        if (buf.size() >= 32768) return {};
+        buf.resize(buf.size() * 2);
+    }
 }
 
 std::string ToLowerStr(const std::string& s) {
@@ -73,6 +83,10 @@ class MenuActionHandler : public IAIMPActionEvent {
 public:
     explicit MenuActionHandler(AimpWrappedPlugin* owner) : owner_(owner), refCount_(0) {}
 
+    void Detach() noexcept {
+        owner_.store(nullptr, std::memory_order_release);
+    }
+
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
@@ -97,7 +111,7 @@ public:
     void WINAPI OnExecute(IUnknown* Data) override;
 
 private:
-    AimpWrappedPlugin* owner_;
+    std::atomic<AimpWrappedPlugin*> owner_;
     volatile ULONG refCount_;
 };
 
@@ -105,6 +119,7 @@ class AimpWrappedPlugin : public IAIMPPlugin, public IAIMPMessageHook {
 public:
     AimpWrappedPlugin() : refCount_(0) {
         InitializeCriticalSection(&cs_);
+        InitDefaultLocalization(PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN ? "ru" : "en");
     }
 
     ~AimpWrappedPlugin() {
@@ -146,9 +161,9 @@ public:
             case AIMP_PLUGIN_INFO_AUTHOR:
                 return const_cast<TChar*>(L"Spinka-In-Night");
             case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-                return const_cast<TChar*>(L"Локальная статистика прослушиваний и HTML-итоги (топ треков, артистов, альбомов)");
+                return shortDescBuf_;
             case AIMP_PLUGIN_INFO_FULL_DESCRIPTION:
-                return const_cast<TChar*>(L"Считает локальную статистику прослушиваний с точными датами и открывает в браузере офлайн HTML-отчёт «AIMP Music Recap» из меню Утилиты.");
+                return fullDescBuf_;
             default:
                 return nullptr;
         }
@@ -181,24 +196,26 @@ public:
 
         store_.Init(pluginDir, profileDir, audioLibDir);
 
+        RefreshLocalizationFromMui();
+
         // Register action & menu item under Utilities (Утилиты)
         ComPtr<IAIMPServiceMenuManager> menuMgr;
         if (SUCCEEDED(core_->QueryInterface(IID_IAIMPServiceMenuManager, menuMgr.putVoid())) && menuMgr) {
             ComPtr<IAIMPMenuItem> parentMenu;
             if (SUCCEEDED(menuMgr->GetBuiltIn(AIMP_MENUID_COMMON_UTILITIES, parentMenu.put())) && parentMenu) {
-                MenuActionHandler* handler = new MenuActionHandler(this);
-                handler->AddRef();
+                ComPtr<MenuActionHandler> handler(new MenuActionHandler(this), true);
+                actionHandler_ = handler;
 
                 // Register action for hotkey support
                 ComPtr<IAIMPAction> action;
                 if (SUCCEEDED(core_->CreateObject(IID_IAIMPAction, action.putVoid())) && action) {
                     ComPtr<IAIMPString> actId = MakeAIMPString(core_.get(), L"aimp.wrapped.action.open");
-                    ComPtr<IAIMPString> actName = MakeAIMPString(core_.get(), L"AIMP Music Recap (Итоги)");
-                    ComPtr<IAIMPString> actGroup = MakeAIMPString(core_.get(), L"AIMP Music Recap");
+                    ComPtr<IAIMPString> actName = MakeAIMPString(core_.get(), menuCaption_.c_str());
+                    ComPtr<IAIMPString> actGroup = MakeAIMPString(core_.get(), actionGroup_.c_str());
                     action->SetValueAsObject(AIMP_ACTION_PROPID_ID, actId.get());
                     action->SetValueAsObject(AIMP_ACTION_PROPID_NAME, actName.get());
                     action->SetValueAsObject(AIMP_ACTION_PROPID_GROUPNAME, actGroup.get());
-                    action->SetValueAsObject(AIMP_ACTION_PROPID_EVENT, static_cast<IAIMPActionEvent*>(handler));
+                    action->SetValueAsObject(AIMP_ACTION_PROPID_EVENT, static_cast<IAIMPActionEvent*>(handler.get()));
                     if (SUCCEEDED(core_->RegisterExtension(IID_IAIMPServiceActionManager, action.get()))) {
                         registeredAction_ = action;
                     }
@@ -207,20 +224,19 @@ public:
                 ComPtr<IAIMPMenuItem> item;
                 if (SUCCEEDED(core_->CreateObject(IID_IAIMPMenuItem, item.putVoid())) && item) {
                     ComPtr<IAIMPString> menuId = MakeAIMPString(core_.get(), L"aimp.wrapped.menu.open");
-                    ComPtr<IAIMPString> menuCaption = MakeAIMPString(core_.get(), L"AIMP Music Recap (Итоги)");
+                    ComPtr<IAIMPString> menuCaption = MakeAIMPString(core_.get(), menuCaption_.c_str());
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_ID, menuId.get());
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_CAPTION, menuCaption.get());
                     item->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, parentMenu.get());
                     if (registeredAction_) {
                         item->SetValueAsObject(AIMP_MENUITEM_PROPID_ACTION, registeredAction_.get());
                     } else {
-                        item->SetValueAsObject(AIMP_MENUITEM_PROPID_EVENT, static_cast<IAIMPActionEvent*>(handler));
+                        item->SetValueAsObject(AIMP_MENUITEM_PROPID_EVENT, static_cast<IAIMPActionEvent*>(handler.get()));
                     }
                     if (SUCCEEDED(core_->RegisterExtension(IID_IAIMPServiceMenuManager, item.get()))) {
                         registeredMenuItem_ = item;
                     }
                 }
-                handler->Release();
             }
         }
 
@@ -239,10 +255,10 @@ public:
     }
 
     HRESULT WINAPI Finalize() override {
-        FlushActiveTrack("switch", 15.0);
-
-        if (reportThread_.joinable()) {
-            reportThread_.join();
+        // Detach menu/action handler and hooks first so no late callbacks can fire during teardown
+        if (actionHandler_) {
+            actionHandler_->Detach();
+            actionHandler_.reset();
         }
 
         if (core_) {
@@ -261,8 +277,15 @@ public:
                 core_->UnregisterExtension(registeredAction_.get());
                 registeredAction_.reset();
             }
-            core_.reset();
         }
+
+        FlushActiveTrack("switch", 15.0);
+
+        if (reportThread_.joinable()) {
+            reportThread_.join();
+        }
+
+        core_.reset();
         return S_OK;
     }
 
@@ -294,13 +317,21 @@ public:
 
             case AIMP_MSG_EVENT_FILEMARK:
                 if (AParam2) {
-                    std::string fileUtf8 = ToLowerStr(WideToUtf8(static_cast<const TChar*>(AParam2)));
-                    EnterCriticalSection(&cs_);
-                    if (active_.active && active_.entry.filePathLower == fileUtf8) {
-                        active_.entry.userMark = AParam1;
+                    const TChar* rawPath = static_cast<const TChar*>(AParam2);
+                    if (rawPath[0] != L'\0') {
+                        std::string fileUtf8 = ToLowerStr(WideToUtf8(rawPath));
+                        int clampedMark = std::clamp(AParam1, 0, 5);
+                        EnterCriticalSection(&cs_);
+                        if (active_.active && active_.entry.filePathLower == fileUtf8) {
+                            active_.entry.userMark = clampedMark;
+                        }
+                        LeaveCriticalSection(&cs_);
                     }
-                    LeaveCriticalSection(&cs_);
                 }
+                break;
+
+            case AIMP_MSG_EVENT_LANGUAGE:
+                RefreshLocalizationFromMui();
                 break;
 
             case AIMP_MSG_EVENT_TERMINATING:
@@ -320,21 +351,35 @@ public:
             reportThread_.join();
         }
 
+        RefreshLocalizationFromMui();
+        std::string reportLang = langCode_;
+
         LibraryQueryContext ctx;
         store_.PrepareLibraryQueryOnMainThread(core_.get(), ctx);
 
         ComPtr<IAIMPCore> coreRef = core_;
-        reportThread_ = std::thread([this, coreRef, ctx]() mutable {
-            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            WrappedReportData data = store_.BuildReportData(ctx);
-            std::wstring outHtml = store_.GetReportOutputPath();
-            if (WriteWrappedHtmlReport(outHtml, data)) {
-                ShellExecuteW(nullptr, L"open", outHtml.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        reportThread_ = std::thread([this, coreRef, ctx, reportLang]() mutable {
+            struct GeneratingGuard {
+                std::atomic<bool>& flag;
+                ~GeneratingGuard() { flag.store(false); }
+            } guard{generatingReport_};
+
+            HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            try {
+                WrappedReportData data = store_.BuildReportData(ctx);
+                data.lang = reportLang;
+                std::wstring outHtml = store_.GetReportOutputPath();
+                if (WriteWrappedHtmlReport(outHtml, data)) {
+                    ShellExecuteW(nullptr, L"open", outHtml.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }
+            } catch (...) {
+                // Never allow uncaught exception to call std::terminate inside host player
             }
             ctx = LibraryQueryContext{};
             coreRef.reset();
-            CoUninitialize();
-            generatingReport_.store(false);
+            if (SUCCEEDED(comHr)) {
+                CoUninitialize();
+            }
         });
     }
 
@@ -366,7 +411,8 @@ private:
             e.yearTag = GetPropStringUtf8(info.get(), AIMP_FILEINFO_PROPID_DATE);
             e.fileFormat = GetPropStringUtf8(info.get(), AIMP_FILEINFO_PROPID_CODEC);
             if (e.fileFormat.empty()) e.fileFormat = ExtractFormatFallback(e.filePath);
-            e.durationSec = std::max(0.0, GetPropFloat(info.get(), AIMP_FILEINFO_PROPID_DURATION, 0.0));
+            double rawDur = GetPropFloat(info.get(), AIMP_FILEINFO_PROPID_DURATION, 0.0);
+            e.durationSec = (std::isfinite(rawDur) && rawDur > 0.0) ? rawDur : 0.0;
 
             int mark = GetPropInt32(info.get(), AIMP_FILEINFO_PROPID_ML_MARK, 0);
             if (mark <= 0) mark = GetPropInt32(info.get(), AIMP_FILEINFO_PROPID_RATING, 0);
@@ -375,7 +421,7 @@ private:
 
         if (e.durationSec <= 0.0) {
             double dur = 0.0;
-            if (SUCCEEDED(player->GetDuration(&dur)) && dur > 0.0) {
+            if (SUCCEEDED(player->GetDuration(&dur)) && std::isfinite(dur) && dur > 0.0) {
                 e.durationSec = dur;
             }
         }
@@ -517,12 +563,85 @@ private:
         FlushActiveTrack("end", 3.0);
     }
 
+    void SyncInfoBuffers() {
+        wcsncpy_s(shortDescBuf_, shortDesc_.c_str(), _TRUNCATE);
+        wcsncpy_s(fullDescBuf_, fullDesc_.c_str(), _TRUNCATE);
+    }
+
+    void InitDefaultLocalization(const std::string& lang) {
+        langCode_ = (lang == "ru") ? "ru" : "en";
+        if (langCode_ == "ru") {
+            menuCaption_ = L"AIMP Music Recap (Итоги)";
+            actionGroup_ = L"AIMP Music Recap";
+            shortDesc_ = L"Локальная статистика прослушиваний и HTML-итоги (топ треков, артистов, альбомов)";
+            fullDesc_ = L"Считает локальную статистику прослушиваний с точными датами и открывает в браузере офлайн HTML-отчёт «AIMP Music Recap» из меню Утилиты.";
+        } else {
+            menuCaption_ = L"AIMP Music Recap (Summary)";
+            actionGroup_ = L"AIMP Music Recap";
+            shortDesc_ = L"Local listening statistics and offline HTML recap report";
+            fullDesc_ = L"Tracks timestamped playback history locally and generates an offline HTML summary report from the Utilities menu.";
+        }
+        SyncInfoBuffers();
+    }
+
+    std::wstring GetMuiValueOrFallback(IAIMPServiceMUI* mui, const wchar_t* key, const std::wstring& fallback) {
+        if (!mui || !core_) return fallback;
+        ComPtr<IAIMPString> k = MakeAIMPString(core_.get(), key);
+        if (!k) return fallback;
+        ComPtr<IAIMPString> v;
+        if (SUCCEEDED(mui->GetValue(k.get(), v.put())) && v) {
+            std::wstring s = AIMPStringToWide(v.get());
+            if (!s.empty()) return s;
+        }
+        return fallback;
+    }
+
+    void RefreshLocalizationFromMui() {
+        if (!core_) return;
+        ComPtr<IAIMPServiceMUI> mui;
+        if (SUCCEEDED(core_->QueryInterface(IID_IAIMPServiceMUI, mui.putVoid())) && mui) {
+            ComPtr<IAIMPString> nameStr;
+            if (SUCCEEDED(mui->GetName(nameStr.put())) && nameStr) {
+                std::wstring langW = AIMPStringToWide(nameStr.get());
+                if (!langW.empty()) {
+                    CharLowerBuffW(&langW[0], static_cast<DWORD>(langW.size()));
+                }
+                bool isRu = (langW.rfind(L"russian", 0) == 0 || langW == L"ru");
+                InitDefaultLocalization(isRu ? "ru" : "en");
+            }
+            menuCaption_ = GetMuiValueOrFallback(mui.get(), L"AIMPMusicRecap\\MenuCaption", menuCaption_);
+            actionGroup_ = GetMuiValueOrFallback(mui.get(), L"AIMPMusicRecap\\ActionGroup", actionGroup_);
+            shortDesc_ = GetMuiValueOrFallback(mui.get(), L"AIMPMusicRecap\\ShortDescription", shortDesc_);
+            fullDesc_ = GetMuiValueOrFallback(mui.get(), L"AIMPMusicRecap\\FullDescription", fullDesc_);
+            SyncInfoBuffers();
+        }
+
+        if (registeredAction_) {
+            ComPtr<IAIMPString> actName = MakeAIMPString(core_.get(), menuCaption_.c_str());
+            ComPtr<IAIMPString> actGroup = MakeAIMPString(core_.get(), actionGroup_.c_str());
+            registeredAction_->SetValueAsObject(AIMP_ACTION_PROPID_NAME, actName.get());
+            registeredAction_->SetValueAsObject(AIMP_ACTION_PROPID_GROUPNAME, actGroup.get());
+        }
+        if (registeredMenuItem_) {
+            ComPtr<IAIMPString> cap = MakeAIMPString(core_.get(), menuCaption_.c_str());
+            registeredMenuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_CAPTION, cap.get());
+        }
+    }
+
     volatile ULONG refCount_;
     CRITICAL_SECTION cs_{};
     ComPtr<IAIMPCore> core_;
+    ComPtr<MenuActionHandler> actionHandler_;
     ComPtr<IAIMPAction> registeredAction_;
     ComPtr<IAIMPMenuItem> registeredMenuItem_;
     bool hooked_ = false;
+    std::string langCode_ = "en";
+    std::wstring menuCaption_;
+    std::wstring actionGroup_;
+    std::wstring shortDesc_;
+    std::wstring fullDesc_;
+    wchar_t shortDescBuf_[256] = {};
+    wchar_t fullDescBuf_[512] = {};
     HistoryStore store_;
     ActiveSession active_;
     std::atomic<bool> generatingReport_{false};
@@ -531,8 +650,9 @@ private:
 
 void WINAPI MenuActionHandler::OnExecute(IUnknown* Data) {
     (void)Data;
-    if (owner_) {
-        owner_->OpenWrappedReportAsync();
+    AimpWrappedPlugin* p = owner_.load(std::memory_order_acquire);
+    if (p) {
+        p->OpenWrappedReportAsync();
     }
 }
 
